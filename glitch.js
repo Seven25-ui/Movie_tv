@@ -12,6 +12,8 @@
      window.GLITCH_AUTO = false;       // dili auto, ikaw ra mo-tawag: glitch() o glitch(8000)
      window.GLITCH_DENSITY = 1;        // gidaghanon sa snow (0.5 = gamay, 2 = bagyo)
      window.GLITCH_FROST = false;      // tangtang ang frost vignette sa kilid
+     window.GLITCH_SOUND = false;      // tangtang ang Christmas music
+     window.GLITCH_VOLUME = 0.5;       // kusog sa music (0 hangtod 1)
      window.GLITCH_IGNORE_REDUCED_MOTION = true; // mo-play bisan naka-"reduce motion" ang device
    Test:  idugang ang ?glitch (o ?snow) sa URL
    Manual: glitch() / snow()  ,  stop: glitchStop() */
@@ -41,12 +43,140 @@
     return c;
   }
 
+  /* ---------- tunog: Christmas music box (WebAudio, gi-synthesize, walay file) ---------- */
+  var ac = null, master = null, bus = null, verb = null, noiseBuf = null;
+  var musicWanted = false, musicOn = false, musicTimer = 0, songIdx = 0, noteIdx = 0, nextT = 0;
+
+  function parse(str) {
+    var semi = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }, out = [];
+    str.split(/\s+/).forEach(function (tok) {
+      var m = /^([A-GR])(#|b)?(\d)?:([\d.]+)$/.exec(tok);
+      if (!m) return;
+      if (m[1] === 'R') { out.push([null, +m[4]]); return; }
+      var acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0;
+      out.push([12 * (+m[3] + 1) + semi[m[1]] + acc, +m[4]]);
+    });
+    return out;
+  }
+
+  // Jingle Bells + We Wish You a Merry Christmas (public domain nga kanta)
+  var SONGS = [
+    { beat: .34, bells: true, seq: parse(
+      'E5:1 E5:1 E5:2 E5:1 E5:1 E5:2 E5:1 G5:1 C5:1.5 D5:.5 E5:4 ' +
+      'F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 E5:1 D5:1 D5:1 E5:1 D5:2 G5:2') },
+    { beat: .5, bells: false, seq: parse(
+      'D5:1 G5:1 G5:.5 A5:.5 G5:.5 F#5:.5 E5:1 E5:1 E5:1 A5:1 A5:.5 B5:.5 A5:.5 G5:.5 ' +
+      'F#5:1 D5:1 D5:1 B5:1 B5:.5 C6:.5 B5:.5 A5:.5 G5:1 E5:1 D5:.5 D5:.5 E5:1 A5:1 F#5:1 G5:2') }
+  ];
+
+  function makeIR(secs) { // reverb: gamay nga eko sa bugnaw nga hangin
+    var len = Math.floor(ac.sampleRate * secs), b = ac.createBuffer(2, len, ac.sampleRate);
+    for (var c = 0; c < 2; c++) {
+      var d = b.getChannelData(c);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+    }
+    return b;
+  }
+
+  function initAudio() {
+    if (ac || window.GLITCH_SOUND === false) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ac = new AC();
+    master = ac.createGain(); master.gain.value = 0;
+    var comp = ac.createDynamicsCompressor();
+    master.connect(comp); comp.connect(ac.destination);
+    bus = ac.createGain(); bus.connect(master);
+    verb = ac.createConvolver(); verb.buffer = makeIR(2.8);
+    var send = ac.createGain(); send.gain.value = .5;
+    bus.connect(send); send.connect(verb); verb.connect(master);
+    var len = ac.sampleRate, nb = ac.createBuffer(1, len, ac.sampleRate), nd = nb.getChannelData(0);
+    for (var i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
+    noiseBuf = nb;
+  }
+
+  function audioReady() { return window.GLITCH_SOUND !== false && !!ac && ac.state === 'running'; }
+
+  function unlock() {
+    if (window.GLITCH_SOUND === false) return;
+    try {
+      initAudio();
+      if (ac && ac.state === 'suspended') ac.resume().then(function () { if (musicWanted) musicStart(); });
+      else if (musicWanted) musicStart();
+    } catch (e) {}
+  }
+  ['pointerdown', 'touchstart', 'touchend', 'keydown', 'click'].forEach(function (ev) {
+    document.addEventListener(ev, unlock, { passive: true });
+  });
+
+  // music box / glockenspiel nga nota
+  function bell(m, t, g) {
+    var f = 440 * Math.pow(2, (m - 69) / 12);
+    var parts = [[1, 1, 1.8], [2, .28, 1.1], [2.76, .12, .5], [5.4, .04, .2]];
+    for (var i = 0; i < parts.length; i++) {
+      var o = ac.createOscillator(), gn = ac.createGain();
+      o.type = 'sine'; o.frequency.value = f * parts[i][0];
+      gn.gain.setValueAtTime(.0001, t);
+      gn.gain.linearRampToValueAtTime(.32 * parts[i][1] * g, t + .004);
+      gn.gain.exponentialRampToValueAtTime(.0001, t + parts[i][2]);
+      o.connect(gn); gn.connect(bus);
+      o.start(t); o.stop(t + parts[i][2] + .05);
+    }
+  }
+
+  // sleigh bells: kusog nga jingle sa taas nga frequency
+  function jingle(t) {
+    var s = ac.createBufferSource(); s.buffer = noiseBuf;
+    var hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4800;
+    var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 7200; bp.Q.value = 1.2;
+    var g = ac.createGain(); g.gain.setValueAtTime(.0001, t);
+    for (var k = 0; k < 4; k++) {
+      var tk = t + k * .035;
+      g.gain.setValueAtTime(.05 * (1 - k * .2), tk);
+      g.gain.setTargetAtTime(.0001, tk + .002, .018);
+    }
+    s.connect(hp); hp.connect(bp); bp.connect(g); g.connect(bus);
+    s.start(t, Math.random() * .5); s.stop(t + .25);
+  }
+
+  function tick() {
+    if (!audioReady()) return;
+    if (nextT < ac.currentTime - .5) nextT = ac.currentTime + .1;   // kung na-throttle ang tab
+    var lim = ac.currentTime + .5;
+    while (nextT < lim) {
+      var s = SONGS[songIdx], n = s.seq[noteIdx];
+      if (n[0] != null) bell(n[0], nextT, Math.min(1, .55 + n[1] * .15));
+      if (s.bells && n[1] >= 1) jingle(nextT);
+      nextT += n[1] * s.beat;
+      noteIdx++;
+      if (noteIdx >= s.seq.length) { noteIdx = 0; songIdx = (songIdx + 1) % SONGS.length; nextT += 2.2; }
+    }
+  }
+
+  function musicStart() {
+    if (musicOn || !audioReady()) return;
+    musicOn = true; songIdx = 0; noteIdx = 0; nextT = ac.currentTime + .4;
+    musicTimer = setInterval(tick, 100);
+  }
+  function musicSet(v) {
+    if (!audioReady() || !master) return;
+    var vol = window.GLITCH_VOLUME != null ? window.GLITCH_VOLUME : .5;
+    try { master.gain.setTargetAtTime(Math.max(0, v) * vol, ac.currentTime, .4); } catch (e) {}
+  }
+  function musicStop() {
+    musicWanted = false;
+    if (!musicOn) return;
+    musicOn = false; clearInterval(musicTimer);
+    try { master.gain.setTargetAtTime(0, ac.currentTime, .25); } catch (e) {}
+  }
+
   /* ---------- main ---------- */
   function play(ms) {
     if (running || !document.body) return;
     running = true; stopNow = false;
     if (ms == null || isNaN(ms)) ms = window.GLITCH_DURATION != null ? window.GLITCH_DURATION : 18000;
     var forever = ms <= 0;
+    musicWanted = true; musicStart();
 
     var body = document.body;
     var cv = document.createElement('canvas');
@@ -102,6 +232,9 @@
         if (left < 4000) inten = Math.min(inten, Math.max(0, left / 4000));
         if (left <= 0) { cleanup(); return; }
       }
+
+      // volume sumpay sa snow (fade in/out), mu-mute kung nag-play ang video
+      musicSet(body.classList.contains('playing') ? 0 : inten);
 
       // pause kung nag-play ang video (para dili mabug-at)
       if (body.classList.contains('playing')) {
@@ -166,6 +299,7 @@
 
     function cleanup() {
       cancelAnimationFrame(raf);
+      musicStop();
       window.removeEventListener('resize', size);
       if (cv.parentNode) cv.parentNode.removeChild(cv);
       running = false; stopNow = false;
