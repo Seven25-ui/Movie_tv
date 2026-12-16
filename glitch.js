@@ -59,11 +59,8 @@
     return out;
   }
 
-  // Jingle Bells + We Wish You a Merry Christmas (public domain nga kanta)
+  // We Wish You a Merry Christmas (public domain nga kanta)
   var SONGS = [
-    { beat: .34, bells: true, seq: parse(
-      'E5:1 E5:1 E5:2 E5:1 E5:1 E5:2 E5:1 G5:1 C5:1.5 D5:.5 E5:4 ' +
-      'F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 E5:1 D5:1 D5:1 E5:1 D5:2 G5:2') },
     { beat: .5, bells: false, seq: parse(
       'D5:1 G5:1 G5:.5 A5:.5 G5:.5 F#5:.5 E5:1 E5:1 E5:1 A5:1 A5:.5 B5:.5 A5:.5 G5:.5 ' +
       'F#5:1 D5:1 D5:1 B5:1 B5:.5 C6:.5 B5:.5 A5:.5 G5:1 E5:1 D5:.5 D5:.5 E5:1 A5:1 F#5:1 G5:2') }
