@@ -12,7 +12,8 @@
      window.GLITCH_AUTO = false;       // dili auto, ikaw ra mo-tawag: glitch() o glitch(8000)
      window.GLITCH_DENSITY = 1;        // gidaghanon sa snow (0.5 = gamay, 2 = bagyo)
      window.GLITCH_FROST = false;      // tangtang ang frost vignette sa kilid
-     window.GLITCH_SOUND = false;      // tangtang ang Christmas music
+     window.GLITCH_MUSIC_FILE = 'media/music.mp3'; // MP3 gikan sa repo (default). '' = synth music box ra
+     window.GLITCH_SOUND = false;      // tangtang ang tanang music
      window.GLITCH_VOLUME = 0.5;       // kusog sa music (0 hangtod 1)
      window.GLITCH_IGNORE_REDUCED_MOTION = true; // mo-play bisan naka-"reduce motion" ang device
    Test:  idugang ang ?glitch (o ?snow) sa URL
@@ -94,9 +95,17 @@
 
   function audioReady() { return window.GLITCH_SOUND !== false && !!ac && ac.state === 'running'; }
 
+  var audioEl = null, fileFailed = false;
+  // MP3 gikan sa imong repo. Default: media/music.mp3  (ibutang '' para synth music box ra)
+  function fileSrc() {
+    if (fileFailed) return null;
+    return window.GLITCH_MUSIC_FILE === undefined ? 'media/music.mp3' : (window.GLITCH_MUSIC_FILE || null);
+  }
+
   function unlock() {
     if (window.GLITCH_SOUND === false) return;
     try {
+      if (fileSrc()) { if (musicWanted && !musicOn) musicStart(); return; }
       initAudio();
       if (ac && ac.state === 'suspended') ac.resume().then(function () { if (musicWanted) musicStart(); });
       else if (musicWanted) musicStart();
@@ -150,18 +159,46 @@
     }
   }
 
+  function startFile() {
+    var el = new Audio(fileSrc());
+    el.loop = true; el.preload = 'auto'; el.volume = 0;
+    el.addEventListener('error', function () {          // wala ang file: mo-balik sa synth music box
+      if (audioEl !== el) return;
+      audioEl = null; musicOn = false; fileFailed = true;
+      if (musicWanted) unlock();
+    });
+    audioEl = el; musicOn = true;
+    var p = el.play();
+    if (p && p.catch) p.catch(function (err) {
+      if (audioEl !== el) return;
+      audioEl = null; musicOn = false;                  // wala pa naka-tap: mo-try balik sa sunod nga tap
+      if (err && err.name !== 'NotAllowedError') { fileFailed = true; if (musicWanted) unlock(); }
+    });
+  }
+
   function musicStart() {
-    if (musicOn || !audioReady()) return;
+    if (musicOn || window.GLITCH_SOUND === false) return;
+    if (fileSrc()) { startFile(); return; }
+    if (!audioReady()) return;
     musicOn = true; songIdx = 0; noteIdx = 0; nextT = ac.currentTime + .4;
     musicTimer = setInterval(tick, 100);
   }
   function musicSet(v) {
-    if (!audioReady() || !master) return;
     var vol = window.GLITCH_VOLUME != null ? window.GLITCH_VOLUME : .5;
+    if (audioEl) {
+      try { audioEl.muted = v <= .01; audioEl.volume = clamp(v * vol, 0, 1); } catch (e) {}
+      return;
+    }
+    if (!audioReady() || !master) return;
     try { master.gain.setTargetAtTime(Math.max(0, v) * vol, ac.currentTime, .4); } catch (e) {}
   }
   function musicStop() {
     musicWanted = false;
+    if (audioEl) {
+      var el = audioEl; audioEl = null; musicOn = false;
+      try { el.pause(); } catch (e) {}
+      return;
+    }
     if (!musicOn) return;
     musicOn = false; clearInterval(musicTimer);
     try { master.gain.setTargetAtTime(0, ac.currentTime, .25); } catch (e) {}
