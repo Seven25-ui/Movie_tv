@@ -1,8 +1,9 @@
-/* glitch.js (REALISTIC WINTER SNOW v1)
+/* glitch.js (HACKER GLITCH v1)
    Mo-gawas automatic 3 segundos human ma-abli ang page, molungtad og 18 segundos, dayon hinay-hinay mawala.
-   Realistic nga snow: 3 ka layer (duol/tunga/layo) nga naay parallax, lain-laing gidak-on,
-   hinay nga pag-uyog sa hangin (sway), gust sa hangin, blur sa duol nga flakes, gamay nga bugnaw nga asul nga tint,
-   ug frost nga vignette sa kilid sa screen. Mo-pause kung nag-play ang video (body.playing).
+   Hacker effect: matrix rain (katakana + 0/1 + ALOYGENE), scanlines, moving scan bar, random glitch bursts
+   (RGB color bars, noise blocks, flicker, gamay nga pag-uyog sa page), ug terminal text nga "gi-type"
+   (SYSTEM BREACH DETECTED ... ACCESS GRANTED) nga naay red/cyan nga chromatic split.
+   Mo-pause kung nag-play ang video (body.playing). Ang sounds/music wala giusab.
 
    Gamita:  <script src="glitch.js" defer></script>  sa ubos sa imong index.html
    Options (ibutang sa dili pa i-load ang glitch.js):
@@ -10,39 +11,27 @@
      window.GLITCH_DURATION = 18000;   // unsa kadugay mo-play (ms). Ibutang 0 = padayon dili mawala
      window.GLITCH_ONCE = true;        // mo-play kausa ra matag session (dili matag refresh)
      window.GLITCH_AUTO = false;       // dili auto, ikaw ra mo-tawag: glitch() o glitch(8000)
-     window.GLITCH_DENSITY = 1;        // gidaghanon sa snow (0.5 = gamay, 2 = bagyo)
-     window.GLITCH_FROST = false;      // tangtang ang frost vignette sa kilid
+     window.GLITCH_DENSITY = 1;        // gidaghanon sa matrix rain (0.5 = gamay, 2 = daghan)
+     window.GLITCH_MATRIX = false;     // tangtang ang matrix rain
+     window.GLITCH_TEXT = false;       // tangtang ang terminal text (SYSTEM BREACH...)
+     window.GLITCH_SHAKE = false;      // tangtang ang pag-uyog sa page
      window.GLITCH_MUSIC_FILE = 'media/music.mp3'; // MP3 gikan sa repo (default). '' = synth music box ra
      window.GLITCH_SOUND = false;      // tangtang ang tanang music
      window.GLITCH_VOLUME = 0.5;       // kusog sa music (0 hangtod 1)
      window.GLITCH_IGNORE_REDUCED_MOTION = true; // mo-play bisan naka-"reduce motion" ang device
-   Test:  idugang ang ?glitch (o ?snow) sa URL
-   Manual: glitch() / snow()  ,  stop: glitchStop() */
+   Test:  idugang ang ?glitch (o ?hack) sa URL
+   Manual: glitch() / hack()  ,  stop: glitchStop() */
 (function () {
   if (window.__glitch) return;
   window.__glitch = 1;
 
   var running = false, stopNow = false;
   var qs = new URLSearchParams(location.search);
-  var forced = qs.has('glitch') || qs.has('snow') || qs.has('lightning');
+  var forced = qs.has('glitch') || qs.has('hack') || qs.has('snow') || qs.has('lightning');
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
-
-  /* ---------- sprites: humok nga flake (pre-render para light sa CPU) ---------- */
-  function makeSprite(size, soft) {
-    var c = document.createElement('canvas');
-    c.width = c.height = size;
-    var x = c.getContext('2d'), r = size / 2;
-    var g = x.createRadialGradient(r, r, 0, r, r, r);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(soft ? .25 : .55, 'rgba(255,255,255,' + (soft ? .75 : .95) + ')');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = g;
-    x.fillRect(0, 0, size, size);
-    return c;
-  }
 
   /* ---------- tunog: Christmas music box (WebAudio, gi-synthesize, walay file) ---------- */
   var ac = null, master = null, bus = null, verb = null, noiseBuf = null;
@@ -204,7 +193,11 @@
     try { master.gain.setTargetAtTime(0, ac.currentTime, .25); } catch (e) {}
   }
 
-  /* ---------- main ---------- */
+  /* ---------- main: HACKER GLITCH ---------- */
+  var CHARS = ('ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ' + '010101010101ALOYGENE7SE7EN<>/\\{}[]#$%&*').split('');
+  var MSGS = ['SYSTEM BREACH DETECTED', 'ROOT@SE7EN:~# sudo stream', 'FIREWALL BYPASSED', 'DECRYPTING STREAM...',
+              'SE7EN CINEMA // ONLINE', 'INJECTING PAYLOAD', '0xDEADBEEF', 'ALOYGENE WAS HERE', 'ACCESSING MAINFRAME'];
+
   function play(ms) {
     if (running || !document.body) return;
     running = true; stopNow = false;
@@ -218,114 +211,174 @@
     body.appendChild(cv);
     var ctx = cv.getContext('2d'), W = 0, H = 0;
 
-    var sharp = makeSprite(32, false);   // layo: tin-aw
-    var soft = makeSprite(64, true);     // duol: blur/humok
+    // matrix rain canvas (naay trail)
+    var rc = document.createElement('canvas'), rx = rc.getContext('2d');
+    var fs = 16, cols = 0, ys = [], sp = [], on = [], density = window.GLITCH_DENSITY || 1;
+    function actProb() { return clamp(.5 * density, .05, 1); }
 
-    var flakes = [], target = 0, density = window.GLITCH_DENSITY || 1;
+    // scanline pattern
+    var sc = document.createElement('canvas'); sc.width = 4; sc.height = 4;
+    var sx = sc.getContext('2d'); sx.fillStyle = 'rgba(0,0,0,.3)'; sx.fillRect(0, 2, 4, 2);
+    var scanPat = ctx.createPattern(sc, 'repeat');
 
     function size() {
-      W = cv.width = window.innerWidth;
-      H = cv.height = window.innerHeight;
-      var base = clamp(W * H / 9000, 70, 230);
-      target = Math.round(base * density);
+      W = cv.width = rc.width = window.innerWidth;
+      H = cv.height = rc.height = window.innerHeight;
+      fs = W < 600 ? 13 : 16;
+      cols = Math.ceil(W / fs);
+      for (var c = 0; c < cols; c++) { ys[c] = rnd(-40, H / fs); sp[c] = rnd(.5, 1.3); on[c] = Math.random() < actProb(); }
     }
     size();
     window.addEventListener('resize', size);
 
-    function newFlake(top) {
-      // z: 0 = layo, 1 = duol
-      var z = Math.pow(Math.random(), 1.6);              // mas daghan ang layo kay sa duol
-      return {
-        x: rnd(-.1 * W, 1.1 * W),
-        y: top ? rnd(-30, -4) : rnd(0, H),
-        z: z,
-        r: .9 + z * 4.2,                                 // radius
-        vy: .35 + z * 1.9 + rnd(0, .4),                  // paubos nga tulin
-        ph: rnd(0, Math.PI * 2),                         // sway phase
-        sw: rnd(.4, 1.1),                                // sway speed
-        sa: .15 + z * .8,                                // sway amount
-        a: .35 + z * .55 + rnd(0, .1),                   // alpha
-        born: 1
-      };
+    function rainStep(burstOn) {
+      rx.globalCompositeOperation = 'destination-out';
+      rx.fillStyle = 'rgba(0,0,0,.14)';
+      rx.fillRect(0, 0, W, H);
+      rx.globalCompositeOperation = 'source-over';
+      rx.font = fs + 'px monospace';
+      for (var c = 0; c < cols; c++) {
+        if (!on[c]) continue;
+        if (ys[c] >= 0) {
+          rx.fillStyle = burstOn && Math.random() < .05 ? '#ff2d55' : (Math.random() < .08 ? '#d8ffe4' : '#22ff77');
+          rx.fillText(CHARS[(Math.random() * CHARS.length) | 0], c * fs, Math.floor(ys[c]) * fs);
+        }
+        ys[c] += sp[c];
+        if (ys[c] * fs > H && Math.random() > .975) { ys[c] = 0; sp[c] = rnd(.5, 1.3); on[c] = Math.random() < actProb(); }
+      }
     }
-    for (var i = 0; i < target; i++) flakes.push(newFlake(false));
 
-    var t0 = performance.now(), last = t0, raf = 0, wind = 0, gust = 0, nextGust = t0 + rnd(2500, 6000), gustT = 0;
-    var oldOverflow = null;
+    // terminal text nga gi-type
+    var msgs = [];
+    function addMsg(txt, big) {
+      var s = big ? clamp(W / 12, 26, 60) : clamp(W / 26, 14, 24);
+      ctx.font = 'bold ' + s + 'px monospace';
+      var w = ctx.measureText(txt).width;
+      msgs.push({
+        t: txt, s: s, w: w,
+        x: big ? (W - w) / 2 : rnd(8, Math.max(9, W - w - 8)),
+        y: big ? H * .42 : rnd(H * .15, H * .75),
+        born: performance.now(), life: big ? 2800 : rnd(1000, 1600)
+      });
+    }
+    function drawMsg(m, now) {
+      var age = now - m.born;
+      if (age > m.life) return false;
+      var shown = Math.min(m.t.length, Math.floor(age / 35));
+      var txt = m.t.slice(0, shown) + ((age % 400 < 200) ? '\u2588' : '');
+      var fade = clamp((m.life - age) / 300, 0, 1);
+      var jx = Math.random() < .15 ? rnd(-6, 6) : 0;
+      ctx.font = 'bold ' + m.s + 'px monospace'; ctx.textBaseline = 'top';
+      ctx.globalAlpha = .6 * fade; ctx.fillStyle = '#000';
+      ctx.fillRect(m.x - 8, m.y - 6, m.w + 16, m.s + 12);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(255,0,70,.85)'; ctx.fillText(txt, m.x - 3 + jx, m.y);
+      ctx.fillStyle = 'rgba(0,255,255,.85)'; ctx.fillText(txt, m.x + 3 + jx, m.y);
+      ctx.shadowColor = '#00ff66'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#eafff0'; ctx.fillText(txt, m.x + jx, m.y);
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+      return true;
+    }
+
+    // glitch burst
+    var burst = null, slices = [], lastSlice = 0, lastRain = 0;
+    var t0 = performance.now(), raf = 0, nextBurst = t0 + 900, finalShown = false, firstMsg = true;
+    var oldPos = body.style.position, oldLeft = body.style.left;
+
+    function drawBurst(b, now) {
+      if (now - lastSlice > 45) {
+        slices = [];
+        var n = 3 + ((Math.random() * 7) | 0);
+        for (var k = 0; k < n; k++) slices.push({
+          y: rnd(0, H), h: rnd(3, 60), dx: rnd(-40, 40),
+          c: Math.random() < .5 ? 'rgba(255,0,80,.22)' : 'rgba(0,255,230,.2)'
+        });
+        lastSlice = now;
+      }
+      for (var i = 0; i < slices.length; i++) {
+        var s = slices[i];
+        ctx.fillStyle = s.c; ctx.fillRect(0, s.y, W, s.h);
+        ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(Math.max(0, s.dx), s.y + s.h * .4, W, 2);
+      }
+      var nb = Math.round(14 * b.power);
+      for (var j = 0; j < nb; j++) {
+        ctx.fillStyle = Math.random() < .5 ? 'rgba(0,255,120,.35)' : 'rgba(255,255,255,.22)';
+        ctx.fillRect(rnd(0, W), rnd(0, H), rnd(6, 70), rnd(1, 6));
+      }
+      var a = now - b.start;
+      if (b.flick) {
+        if (a < 60) { ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillRect(0, 0, W, H); }
+        else if (a < 120) { ctx.fillStyle = 'rgba(0,255,100,.07)'; ctx.fillRect(0, 0, W, H); }
+      }
+    }
 
     function frame(now) {
       if (stopNow) { cleanup(); return; }
-      var dt = Math.min(50, now - last) / 16.67; last = now;   // normalize sa 60fps
       var el = now - t0;
-
-      // intensity: fade-in 2.5s, fade-out 4s sa katapusan
-      var inten = 1;
-      if (el < 2500) inten = el / 2500;
+      var inten = clamp(el / 1500, 0, 1);
+      var left = forever ? 1e9 : ms - el;
       if (!forever) {
-        var left = ms - el;
-        if (left < 4000) inten = Math.min(inten, Math.max(0, left / 4000));
+        if (left < 3000) inten = Math.min(inten, Math.max(0, left / 3000));
         if (left <= 0) { cleanup(); return; }
       }
 
-      // volume sumpay sa snow (fade in/out), mu-mute kung nag-play ang video
-      musicSet(body.classList.contains('playing') ? 0 : inten);
+      var playing = body.classList.contains('playing');
+      musicSet(playing ? 0 : inten);
 
-      // pause kung nag-play ang video (para dili mabug-at)
-      if (body.classList.contains('playing')) {
+      if (playing) {                       // pause kung nag-play ang video
         ctx.clearRect(0, 0, W, H);
+        body.style.left = oldLeft;
         raf = requestAnimationFrame(frame);
         return;
       }
 
-      // hangin: hinay nga balhin-balhin + panagsa nga gust
-      if (now > nextGust) { gustT = now; gust = rnd(.8, 2.2) * (Math.random() < .5 ? -1 : 1); nextGust = now + rnd(4000, 9000); }
-      var gustEnv = Math.exp(-(now - gustT) / 1400) * (1 - Math.exp(-(now - gustT) / 250));
-      wind = Math.sin(now / 4200) * .45 + .15 + gust * gustEnv;
+      var inBurst = burst && now < burst.until;
+
+      if (window.GLITCH_MATRIX !== false && now - lastRain > 40) { rainStep(inBurst); lastRain = now; }
 
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, W, H);
 
-      // bugnaw nga tint sa tibuok screen (hinay ra)
-      ctx.fillStyle = 'rgba(120,150,210,' + (.05 * inten) + ')';
-      ctx.fillRect(0, 0, W, H);
-
-      // frost vignette sa kilid
-      if (window.GLITCH_FROST !== false) {
-        var rad = Math.max(W, H) * .75;
-        var vg = ctx.createRadialGradient(W / 2, H / 2, rad * .45, W / 2, H / 2, rad);
-        vg.addColorStop(0, 'rgba(190,215,255,0)');
-        vg.addColorStop(1, 'rgba(190,215,255,' + (.16 * inten) + ')');
-        ctx.fillStyle = vg;
-        ctx.fillRect(0, 0, W, H);
+      if (window.GLITCH_MATRIX !== false) {
+        ctx.globalAlpha = (inBurst ? .75 : .5) * inten;
+        ctx.drawImage(rc, 0, 0);
       }
 
-      // i-adjust ang gidaghanon base sa intensity
-      var want = Math.round(target * inten);
-      while (flakes.length < want) flakes.push(newFlake(true));
+      // scanlines
+      ctx.globalAlpha = .6 * inten; ctx.fillStyle = scanPat; ctx.fillRect(0, 0, W, H);
 
-      for (var i = flakes.length - 1; i >= 0; i--) {
-        var f = flakes[i];
-        f.ph += .012 * f.sw * dt;
-        f.y += f.vy * dt;
-        f.x += (Math.sin(f.ph) * f.sa + wind * (.25 + f.z * .9)) * dt;
+      // scan bar nga mo-ubos
+      var by = ((now / 2600) % 1.3) * H - H * .15;
+      var gr = ctx.createLinearGradient(0, by - 40, 0, by + 40);
+      gr.addColorStop(0, 'rgba(0,255,120,0)'); gr.addColorStop(.5, 'rgba(0,255,120,' + (.08 * inten) + ')'); gr.addColorStop(1, 'rgba(0,255,120,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.fillRect(0, by - 40, W, 80);
 
-        // kung gawas na sa screen
-        if (f.y > H + 10 || f.x < -40 || f.x > W + 40) {
-          if (flakes.length > want) { flakes.splice(i, 1); continue; }
-          flakes[i] = newFlake(true);
-          if (f.x < -40) flakes[i].x = W + rnd(0, 30);
-          else if (f.x > W + 40) flakes[i].x = -rnd(0, 30);
-          continue;
+      // schedule bag-ong glitch burst
+      if (now > nextBurst && (forever || left > 2600)) {
+        var prog = forever ? .5 : clamp(el / ms, 0, 1);
+        burst = { start: now, until: now + rnd(150, 450), power: rnd(.5, 1) * Math.max(.4, inten), flick: Math.random() < .5 };
+        nextBurst = now + rnd(700, 2000) * (1.6 - Math.sin(prog * Math.PI) * .8);
+        if (window.GLITCH_TEXT !== false && (firstMsg || (Math.random() < .5 && msgs.length < 1))) {
+          addMsg(firstMsg ? MSGS[0] : MSGS[(Math.random() * MSGS.length) | 0], false);
+          firstMsg = false;
         }
-
-        var spr = f.z > .55 ? soft : sharp;
-        var d = f.r * (spr === soft ? 3.2 : 2.6);
-        // gamay nga pag-flicker sa gilayon nga flakes
-        var tw = 1 - .12 * Math.sin(f.ph * 3);
-        ctx.globalAlpha = clamp(f.a * tw, 0, 1);
-        ctx.drawImage(spr, f.x - d / 2, f.y - d / 2, d, d);
+        inBurst = true;
       }
+
+      if (inBurst) {
+        drawBurst(burst, now);
+        if (window.GLITCH_SHAKE !== false && burst.power > .55) {
+          body.style.position = 'relative';
+          body.style.left = ((Math.random() - .5) * 12 * burst.power).toFixed(1) + 'px';
+        } else body.style.left = oldLeft;
+      } else body.style.left = oldLeft;
+
+      // katapusan: ACCESS GRANTED
+      if (!forever && window.GLITCH_TEXT !== false && !finalShown && left < 3800) {
+        finalShown = true; addMsg('ACCESS GRANTED', true);
+      }
+      for (var i = msgs.length - 1; i >= 0; i--) if (!drawMsg(msgs[i], now)) msgs.splice(i, 1);
 
       ctx.globalAlpha = 1;
       raf = requestAnimationFrame(frame);
@@ -336,13 +389,15 @@
       musicStop();
       window.removeEventListener('resize', size);
       if (cv.parentNode) cv.parentNode.removeChild(cv);
+      body.style.position = oldPos; body.style.left = oldLeft;
       running = false; stopNow = false;
     }
     raf = requestAnimationFrame(frame);
   }
 
   window.glitch = play;
-  window.snow = play;
+  window.snow = play;                            // alias
+  window.hack = play;
   window.lightning = play;                       // alias para dili mag-error ang daan nga tawag
   window.glitchStop = function () { if (running) stopNow = true; };
 
